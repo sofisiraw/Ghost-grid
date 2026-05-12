@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ghost Grid - Survival Edition</title>
+    <style>
+        body { background: #1a1a1a; color: white; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; }
+        #game-container { position: relative; border: 4px solid #444; box-shadow: 0 0 20px rgba(0,0,0,0.5); }
+        canvas { display: block; background: #000; }
+        #ui { margin-top: 20px; text-align: center; width: 400px; }
+        .btn { padding: 12px 24px; font-size: 16px; cursor: pointer; background: #6200ee; color: white; border: none; border-radius: 5px; font-weight: bold; transition: 0.2s; margin: 5px; }
+        .btn:hover:not(:disabled) { background: #7c22ff; }
+        .btn:disabled { background: #333; cursor: not-allowed; opacity: 0.5; }
+        #retryBtn { background: #cf6679; display: none; }
+        #cooldown-bar { width: 100%; height: 8px; background: #333; margin-top: 15px; border-radius: 4px; overflow: hidden; }
+        #progress { height: 100%; width: 100%; background: #03dac6; transition: width 0.1s linear; }
+        #status { height: 30px; margin: 15px 0; font-size: 1.2rem; font-weight: bold; }
+        .controls-hint { font-size: 0.9rem; color: #aaa; margin-top: 10px; }
+    </style>
+</head>
+<body>
+
+    <h1>GHOST GRID</h1>
+    
+    <div id="game-container">
+        <canvas id="gameCanvas" width="400" height="400"></canvas>
+    </div>
+
+    <div id="ui">
+        <div id="status">Navigate to the Gold Square</div>
+        
+        <button id="revealBtn" class="btn">REVEAL (Space)</button>
+        <button id="retryBtn" class="btn">RETRY</button>
+        
+        <div id="cooldown-bar"><div id="progress"></div></div>
+        
+        <p class="controls-hint">Arrows to Move | Space to Reveal Walls</p>
+    </div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const revealBtn = document.getElementById('revealBtn');
+    const retryBtn = document.getElementById('retryBtn');
+    const progress = document.getElementById('progress');
+    const statusText = document.getElementById('status');
+
+    const tileSize = 40;
+    const rows = 10;
+    const cols = 10;
+
+    let wallsVisible = false;
+    let canReveal = true;
+    let gameOver = false;
+    let player = { x: 0, y: 0 };
+
+    const maze = [
+        [2, 0, 1, 0, 0, 0, 1, 0, 0, 0],
+        [1, 0, 1, 0, 1, 0, 1, 1, 1, 0],
+        [0, 0, 0, 0, 1, 0, 0, 0, 0, 0],
+        [0, 1, 1, 1, 1, 1, 1, 1, 1, 0],
+        [0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
+        [1, 1, 1, 1, 1, 0, 1, 0, 1, 1],
+        [0, 0, 0, 0, 0, 0, 0, 0, 1, 3],
+        [0, 1, 1, 1, 1, 1, 1, 1, 1, 0],
+        [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    ];
+
+    function initGame() {
+        player = { x: 0, y: 0 };
+        gameOver = false;
+        canReveal = true;
+        wallsVisible = false;
+        
+        statusText.innerText = "Navigate to the Gold Square";
+        statusText.style.color = "white";
+        
+        revealBtn.style.display = 'inline-block';
+        revealBtn.disabled = false;
+        retryBtn.style.display = 'none';
+        
+        progress.style.width = '100%';
+        draw();
+    }
+
+    function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+                if (maze[r][c] === 1) {
+                    // Walls are only visible if reveal is active OR if the game is over (to show where you failed)
+                    ctx.fillStyle = (wallsVisible || gameOver) ? '#444' : '#000';
+                    ctx.fillRect(c * tileSize, r * tileSize, tileSize, tileSize);
+                } else if (maze[r][c] === 3) {
+                    ctx.fillStyle = 'gold';
+                    ctx.fillRect(c * tileSize, r * tileSize, tileSize, tileSize);
+                }
+            }
+        }
+
+        // Draw Player
+        ctx.fillStyle = gameOver && statusText.innerText.includes("hit") ? "#ff5252" : "#03dac6";
+        ctx.beginPath();
+        ctx.arc(player.x * tileSize + tileSize/2, player.y * tileSize + tileSize/2, tileSize/3, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    function movePlayer(dx, dy) {
+        if (gameOver) return;
+
+        let newX = player.x + dx;
+        let newY = player.y + dy;
+
+        if (newX >= 0 && newX < cols && newY >= 0 && newY < rows) {
+            if (maze[newY][newX] === 1) {
+                endGame("You hit a wall!", "#ff5252");
+            } else {
+                player.x = newX;
+                player.y = newY;
+                if (maze[newY][newX] === 3) endGame("Level Cleared!", "#03dac6");
+            }
+        }
+        draw();
+    }
+
+    function revealWalls() {
+        if (!canReveal || gameOver) return;
+
+        wallsVisible = true;
+        canReveal = false;
+        revealBtn.disabled = true;
+        draw();
+
+        // 0.5s Reveal
+        setTimeout(() => {
+            if(!gameOver) {
+                wallsVisible = false;
+                draw();
+            }
+        }, 500);
+
+        // 3s Cooldown
+        let start = Date.now();
+        let duration = 3000;
+        
+        let cooldownInterval = setInterval(() => {
+            let elapsed = Date.now() - start;
+            let percentage = (elapsed / duration) * 100;
+            progress.style.width = percentage + '%';
+
+            if (elapsed >= duration) {
+                clearInterval(cooldownInterval);
+                if (!gameOver) {
+                    canReveal = true;
+                    revealBtn.disabled = false;
+                    progress.style.width = '100%';
+                }
+            }
+        }, 50);
+    }
+
+    function endGame(msg, color) {
+        gameOver = true;
+        statusText.innerText = msg;
+        statusText.style.color = color;
+        revealBtn.style.display = 'none';
+        retryBtn.style.display = 'inline-block';
+        draw(); // Redraw once more to show all walls
+    }
+
+    window.addEventListener('keydown', (e) => {
+        if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(e.key)) {
+            e.preventDefault(); // Stop scrolling the page
+        }
+        
+        if (e.key === 'ArrowUp') movePlayer(0, -1);
+        if (e.key === 'ArrowDown') movePlayer(0, 1);
+        if (e.key === 'ArrowLeft') movePlayer(-1, 0);
+        if (e.key === 'ArrowRight') movePlayer(1, 0);
+        if (e.key === ' ') revealWalls();
+    });
+
+    revealBtn.addEventListener('click', revealWalls);
+    retryBtn.addEventListener('click', initGame);
+
+    initGame();
+</script>
+</body>
+</html>
